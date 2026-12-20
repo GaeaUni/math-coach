@@ -127,8 +127,35 @@ export function newProgress() {
   return {
     version: 1, name: '小朋友', grade: 3, term: 1,
     settings: { streak: 5, autoNext: true, sound: true, aiAuto: true, input: 'pad', dailyGoal: 30, readAloud: 'auto' },
-    skills: {}, wrong: [], days: {}, updatedAt: 0,
+    skills: {}, items: {}, wrong: [], days: {}, updatedAt: 0,
   };
+}
+
+// ---------- 全集题型（sk.items）：每个条目的进度 ----------
+// prog.items[题型 id] 是一串字符，第 i 位对应第 i 个条目：0 没做过、1 做对过、2 做错了还没改对
+export function itemStr(prog, sk) {
+  const n = sk.items.length, s = (prog.items ||= {})[sk.id] || '';
+  return s.length >= n ? s.slice(0, n) : s + '0'.repeat(n - s.length);
+}
+export function coverage(prog, sk) {
+  const s = itemStr(prog, sk); let ok = 0, bad = 0;
+  for (const c of s) { if (c === '1') ok++; else if (c === '2') bad++; }
+  return { ok, bad, total: s.length };
+}
+/** 下一个条目：先按顺序出没做过的，三成机会回头出做错的；都做过了就从错的和全部里随机。rnd() 返回 [0,1) */
+export function pickItem(prog, sk, rnd, avoid = -1) {
+  const s = itemStr(prog, sk), fresh = s.indexOf('0'), bad = [];
+  for (let i = 0; i < s.length; i++) if (s[i] === '2' && i !== avoid) bad.push(i);
+  if (bad.length && (fresh < 0 || rnd() < 0.3)) return bad[Math.floor(rnd() * bad.length)];
+  if (fresh >= 0) return fresh;
+  let i = Math.floor(rnd() * s.length);
+  if (i === avoid && s.length > 1) i = (i + 1) % s.length;
+  return i;
+}
+export function markItem(prog, sk, i, ok) {
+  if (!sk.items || !(i >= 0 && i < sk.items.length)) return;
+  const s = itemStr(prog, sk);
+  prog.items[sk.id] = s.slice(0, i) + (ok ? '1' : '2') + s.slice(i + 1);
 }
 export function ss(prog, id) {
   return (prog.skills[id] ||= { n: 0, c: 0, streak: 0, recent: [], times: [], mastered: 0, box: 0, due: 0, last: 0 });
@@ -141,9 +168,10 @@ export function status(prog, sk, now = Date.now()) {
 }
 const median = (a) => { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
 
-/** 记一次作答。target: 'master' | 'review'。返回 { justMastered, reviewPassed, needSpeed } */
-export function record(prog, sk, { ok, ms, target = 'master' }) {
+/** 记一次作答。target: 'master' | 'review'；item：全集题型这道题出自第几个条目。返回 { justMastered, reviewPassed, needSpeed } */
+export function record(prog, sk, { ok, ms, target = 'master', item }) {
   const s = ss(prog, sk.id), now = Date.now();
+  if (sk.items && item != null) markItem(prog, sk, item, ok);
   s.n++; if (ok) s.c++;
   s.streak = ok ? s.streak + 1 : 0;
   s.recent = [...s.recent, ok ? 1 : 0].slice(-20);
@@ -156,7 +184,7 @@ export function record(prog, sk, { ok, ms, target = 'master' }) {
   if (target === 'review') {
     if (!ok) { s.box = 0; s.due = now; }
     else if (s.streak >= need && s.due <= now) { s.box = Math.min(s.box + 1, REVIEW_GAPS.length - 1); s.due = now + REVIEW_GAPS[s.box] * DAY; res.reviewPassed = true; }
-  } else if (!s.mastered && s.streak >= need) {
+  } else if (!s.mastered && (sk.items ? ok && item != null && coverage(prog, sk).ok === sk.items.length : s.streak >= need)) {
     const t = median(s.times.slice(-need));
     if (sk.speed && t > sk.speed) res.needSpeed = { median: t, target: sk.speed };
     else { s.mastered = now; s.box = 0; s.due = now + REVIEW_GAPS[0] * DAY; res.justMastered = true; }
@@ -166,15 +194,28 @@ export function record(prog, sk, { ok, ms, target = 'master' }) {
 }
 export function accuracy(s, k = 20) { const r = (s?.recent || []).slice(-k); return r.length ? r.reduce((a, b) => a + b, 0) / r.length : null; }
 
-/** 今日任务：该复习的 → 正在练的 → 下一个新题型 */
+/**
+ * 今日任务：该复习的 → 正在练的 → 下一个新题型。
+ * 语文（nograde，不分年级）全部算在范围里，正在练的轮着来（最久没练的先），每天带一篇阅读；
+ * 专题（topic，如方程专题）开始练了才进今日任务，按专题顺序往下走；数学新题型先出提高 / 拓展题。
+ */
 export function todayPlan(prog, skills) {
   const now = Date.now();
-  const mine = skills.filter((s) => s.grade < prog.grade || (s.grade === prog.grade && s.term <= prog.term));
+  const started = new Set(skills.filter((s) => s.topic && prog.skills[s.id]?.n).map((s) => s.topic));
+  const inScope = (s) => (s.topic ? started.has(s.topic) : s.nograde || s.grade < prog.grade || (s.grade === prog.grade && s.term <= prog.term));
+  const mine = skills.filter(inScope);
+  const last = (s) => prog.skills[s.id]?.last || 0;
   const due = mine.filter((s) => status(prog, s, now) === 'due').sort((a, b) => prog.skills[a.id].due - prog.skills[b.id].due).slice(0, 3);
-  const learning = mine.filter((s) => status(prog, s, now) === 'learning').sort((a, b) => (accuracy(prog.skills[a.id]) ?? 1) - (accuracy(prog.skills[b.id]) ?? 1)).slice(0, 2);
-  const cur = skills.filter((s) => s.grade === prog.grade && s.term === prog.term);
-  const fresh = cur.filter((s) => status(prog, s, now) === 'new').slice(0, learning.length ? 1 : 2);
-  return [...due.map((s) => ({ skill: s, target: 'review' })), ...learning.map((s) => ({ skill: s, target: 'master' })), ...fresh.map((s) => ({ skill: s, target: 'master' }))];
+  const learning = mine.filter((s) => status(prog, s, now) === 'learning')
+    .sort((a, b) => (a.nograde && b.nograde ? last(a) - last(b) : (accuracy(prog.skills[a.id]) ?? 1) - (accuracy(prog.skills[b.id]) ?? 1))).slice(0, 2);
+  const cur = mine.filter((s) => s.topic || s.nograde || (s.grade === prog.grade && s.term === prog.term));
+  const fresh = cur.filter((s) => status(prog, s, now) === 'new').sort((a, b) => (a.nograde || b.nograde ? 0 : (b.level >= 2) - (a.level >= 2))).slice(0, learning.length ? 1 : 2);
+  const plan = [...due.map((s) => ({ skill: s, target: 'review' })), ...learning.map((s) => ({ skill: s, target: 'master' })), ...fresh.map((s) => ({ skill: s, target: 'master' }))];
+  if (skills.some((s) => s.nograde) && !plan.some((p) => p.skill.perDay)) {
+    const rd = mine.filter((s) => s.perDay && status(prog, s, now) !== 'mastered').sort((a, b) => last(a) - last(b))[0];
+    if (rd) plan.push({ skill: rd, target: status(prog, rd, now) === 'due' ? 'review' : 'master' });
+  }
+  return plan;
 }
 
 /** 错题本：同一题型最多留 8 道，总共 300 道 */
@@ -194,10 +235,11 @@ export function dropWrong(prog, pred) {
 }
 
 // ---------- 几台设备的进度合并（云同步） ----------
-const MERGED = new Set(['skills', 'days', 'wrong', 'gone', 'stats', 'settings', 'updatedAt', 'epoch']);
+const MERGED = new Set(['skills', 'items', 'days', 'wrong', 'gone', 'stats', 'settings', 'updatedAt', 'epoch']);
+const ITEM_RANK = { 0: 0, 2: 1, 1: 2 }; // 条目进度合并：做对过 > 做错了 > 没做过
 /**
  * 把 o（另一台设备 / 云端的进度）合进 t，原地修改 t（练习中拿着的题型记录对象不会失效）。返回 t 有没有变。
- * 规则：题型记录取最近练过的那份；每天的记录取做题多的；错题取并集（任一边移走过的不要）；星星、最佳连对取大的，徽章取并集；
+ * 规则：题型记录取最近练过的那份；全集条目每一位取「做对过」优先；每天的记录取做题多的；错题取并集（任一边移走过的不要）；星星、最佳连对取大的，徽章取并集；
  * 名字、年级、设置取后改的那边。导入备份、清空进度会换 epoch：epoch 不同时整份用 epoch 新的那边，不合并。
  */
 export function mergeInto(t, o) {
@@ -220,6 +262,13 @@ export function mergeInto(t, o) {
     const m = t.skills[id];
     if (!m) t.skills[id] = r;
     else if ((r.last || 0) > (m.last || 0) || ((r.last || 0) === (m.last || 0) && (r.n || 0) > (m.n || 0))) Object.assign(m, r);
+  }
+  t.items ||= {};
+  for (const [id, os] of Object.entries(o.items || {})) {
+    const ts = t.items[id] || '', n = Math.max(ts.length, os.length);
+    let m = '';
+    for (let i = 0; i < n; i++) { const a = ts[i] || '0', b = os[i] || '0'; m += ITEM_RANK[b] > ITEM_RANK[a] ? b : a; }
+    t.items[id] = m;
   }
   t.days ||= {};
   for (const [d, r] of Object.entries(o.days || {})) { const m = t.days[d]; if (!m) t.days[d] = r; else if ((r.n || 0) > (m.n || 0)) Object.assign(m, r); }

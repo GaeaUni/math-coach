@@ -512,3 +512,29 @@ body > .combo { position: fixed; }
 /* 数学的符号空：括号窄一点，算式不折行 */
 .qcard:not(.yw) .chslot { min-width: 1.1em; padding: 0; }
 .qcard:not(.yw) .chslot:empty::before { content: '\3000'; }
+
+/* ---- 全集进度、专题、讲解、阅读套题 ---- */
+.sk .meta .badn { color: var(--bad, #e4572e); font-weight: 600; }
+.chip.cov { background: #eef6ff; color: var(--pri); font-weight: 700; }
+.seg .topicbtn { margin-left: 6px; border-left: 2px solid var(--line); border-radius: 0 10px 10px 0; }
+.seg .topicbtn.on { border-left-color: transparent; border-radius: 10px; }
+.unitjump { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.unitjump button { background: var(--card); border-radius: 999px; padding: 7px 14px; font-size: 16px; color: var(--sub); box-shadow: var(--shadow); }
+.topicintro { background: #fff8e6; border-radius: 14px; padding: 10px 16px; font-size: 17px; color: var(--sub); margin: 4px 0 10px; }
+.lesson { background: #fffdf5; border: 2px solid #f3e3b5; border-radius: 16px; padding: 12px 18px; margin: 10px 0 14px; font-size: 20px; line-height: 1.75; }
+.lesson .lh { font-weight: 800; font-size: 22px; color: #9a6b00; margin-bottom: 6px; }
+.lesson p { margin: 6px 0; }
+.lesson pre { background: #fff; border-radius: 10px; padding: 8px 14px; margin: 8px 0; font-size: 21px; line-height: 1.6; overflow-x: auto; }
+.lesson .fig { margin: 8px 0; text-align: center; }
+.exlabel { font-weight: 800; color: var(--pri); font-size: 20px; margin: 6px 0 2px; }
+.expassage { max-height: 42vh; overflow-y: auto; background: #f8f9fc; border-radius: 14px; padding: 10px 16px; margin-bottom: 12px; font-size: 19px; line-height: 1.8; }
+.expassage .ptitle { text-align: center; font-weight: 800; }
+.expassage p, .qcard.reading .passage p { text-indent: 0; }
+.pn { color: var(--pri); font-weight: 700; margin-right: 2px; }
+.pby { text-align: center; color: var(--sub); font-size: .85em; margin: -6px 0 8px; }
+.qcard.rset .askcol > .q { font-size: 18px; color: var(--sub); margin-bottom: 6px; }
+.qcard.rset .after { display: block; }
+.qcard.rset .after .blk { display: block; margin: 0 0 18px; }
+.qcard.rset .after .blk > .lbl { display: block; font-size: 19px; color: var(--ink, #1d2433); font-weight: 600; margin-bottom: 8px; line-height: 1.6; }
+.qcard.rset .after .blk .choice.col button { width: 100%; text-align: left; }
+.qcard.rset .choice.col button.long { font-size: 18px; padding: 9px 14px; line-height: 1.5; }

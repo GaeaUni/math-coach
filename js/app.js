@@ -21,25 +21,41 @@ const GRADES_LOADED = [];
 
 // ---------------- 载入 ----------------
 async function loadContent() {
-  for (let g = 1; g <= 6; g++) {
-    try {
-      const m = await import(`../content/g${g}.js`);
-      for (const sk of m.default) { SK.push(sk); BY[sk.id] = sk; }
-      GRADES_LOADED.push(g);
-    } catch (e) { console.warn('年级', g, '题库没加载：', e.message); }
-  }
+  let files = ['g1', 'g2', 'g3', 'g4', 'g5', 'g6'];
+  try { files = (await import('../content/index.js')).MATH_FILES; } catch {}
+  const mods = await Promise.all(files.map((f) => import(`../content/${f}.js`).catch((e) => { if (/^g\d$/.test(f)) console.warn('数学', f, '没加载：', e.message); return null; })));
+  mods.forEach((m, i) => {
+    if (!m) return;
+    for (const sk of m.default) { if (BY[sk.id]) continue; SK.push(sk); BY[sk.id] = sk; }
+    if (/^g\d$/.test(files[i])) GRADES_LOADED.push(+files[i][1]);
+  });
   try {
     const { FILES } = await import('../content/yw/index.js');
     const mods = await Promise.all(FILES.map((f) => import(`../content/yw/${f}.js`).catch((e) => { console.warn('语文', f, '没加载：', e.message); return null; })));
-    for (const m of mods) for (const sk of m?.default || []) { if (BY[sk.id]) continue; SK.push(sk); BY[sk.id] = sk; }
+    for (const m of mods) for (const sk of m?.default || []) {
+      if (BY[sk.id]) continue;
+      if (sk.grade == null) { sk.grade = 4; sk.term = 1; sk.nograde = true; } // 新版语文不分年级（一上到四上全集）
+      SK.push(sk); BY[sk.id] = sk;
+    }
   } catch (e) { console.warn('语文题库没加载：', e.message); }
 }
 const subj = (sk) => sk.subject || 'math';
 const SUBJECTS = { math: { name: '数学', icon: '🔢' }, yw: { name: '语文', icon: '📖' } };
 const curSubject = () => homeView?.subject || P.subject || 'math';
 const subjSK = (sub = curSubject()) => SK.filter((s) => subj(s) === sub);
-// 语文板块的固定顺序
-const YW_UNITS = ['拼音', '识字写字', '字音字形', '词语积累', '句子', '标点与修辞', '古诗文', '积累运用', '阅读方法'];
+// 语文板块的固定顺序（新版不分年级；后面是旧版按年级的板块）
+const YW_UNITS = ['字音', '字形', '字义', '写字听写', '词语', '成语', '句子', '标点符号', '修辞手法', '古诗词', '日积月累', '阅读理解', '拼音', '识字写字', '字音字形', '词语积累', '标点与修辞', '古诗文', '积累运用', '阅读方法'];
+const unitOrder = (l) => l.sort((a, b) => YW_UNITS.indexOf(a.unit) - YW_UNITS.indexOf(b.unit));
+// 专题（不按年级的一整套，如方程专题）
+const TOPICS = { fc: { name: '方程专题', icon: '⚖️' } };
+const topicSK = (t) => SK.filter((s) => s.topic === t);
+const ywAll = () => unitOrder(SK.filter((s) => s.nograde));
+/** 题型的出处：几年级几册 / 语文 / 某专题 */
+const where = (sk) => (sk.topic ? TOPICS[sk.topic]?.name || '专题' : sk.nograde ? '语文' : C.termName(sk.grade, sk.term));
+/** 同一组的题型（掌握后推荐下一个用） */
+const siblings = (sk) => (sk.topic ? topicSK(sk.topic) : sk.nograde ? ywAll() : skillsOf(sk.grade, sk.term, subj(sk)));
+/** 首页当前显示的题型 */
+const viewSkills = (v = homeView) => (v.subject === 'yw' ? ywAll() : v.topic ? topicSK(v.topic) : skillsOf(v.grade, v.term, 'math'));
 async function loadProgress() {
   let local = null, remote = null;
   try { local = JSON.parse(localStorage.getItem('mc:' + PROFILE)); } catch {}
@@ -48,7 +64,7 @@ async function loadProgress() {
   const d = C.newProgress();
   P = { ...d, ...got, settings: { ...d.settings, ...(got.settings || {}) } };
   for (const x of rest) C.mergeInto(P, x); // Mac 上的和这台设备上的合起来
-  for (const k of ['skills', 'wrong', 'days']) P[k] ||= d[k];
+  for (const k of ['skills', 'items', 'wrong', 'days']) P[k] ||= d[k];
   R.stats(P);
 }
 // iPad 直连 AI 的接口配置（密钥只存在这台设备上，不进进度、不进导出）
@@ -201,7 +217,7 @@ function combo(n, host) {
   sound('combo');
 }
 const streakDays = () => R.dayStreak(P);
-const skillsOf = (g, t, sub = curSubject()) => { const l = SK.filter((s) => s.grade === g && s.term === t && subj(s) === sub); return sub === 'yw' ? l.sort((a, b) => YW_UNITS.indexOf(a.unit) - YW_UNITS.indexOf(b.unit)) : l; };
+const skillsOf = (g, t, sub = curSubject()) => { const l = SK.filter((s) => s.grade === g && s.term === t && subj(s) === sub && !s.topic && !s.nograde); return sub === 'yw' ? unitOrder(l) : l; };
 const statusLabel = { new: '', learning: '练习中', mastered: '已掌握', due: '该复习' };
 const stepsHTML = (steps) => steps.map((s) => (typeof s === 'string' ? `<li>${C.renderMarkup(s)}</li>` : `<li class="pre"><pre>${esc(s.pre)}</pre></li>`)).join('');
 
@@ -225,7 +241,7 @@ function checkRewards() {
   save();
 }
 const shouldRead = (sk) => P.settings.readAloud === 'on' || (P.settings.readAloud === 'auto' && sk.grade <= 2 && !sk.speed);
-const readProblem = (p) => (p.say ? speak(`${p.say}。${p.say}。`) : speak(p.q));
+const readProblem = (p) => (p.say ? speak(`${p.say}。${p.say}。`) : p.passage ? speak(`${p.passage.title}。${p.passage.p.join('')}`) : speak(p.q));
 function greet() { const h = new Date().getHours(); return h < 5 ? '夜深了' : h < 11 ? '早上好' : h < 13 ? '中午好' : h < 18 ? '下午好' : '晚上好'; }
 
 // ---------------- 首页 ----------------
@@ -233,21 +249,23 @@ let homeView = null;
 function leave() { S = null; stopTimer(); stopChallenge(); stopSpeak(); }
 function showHome() {
   leave();
-  homeView ||= { grade: P.grade, term: P.term, subject: P.subject || 'math' };
-  const g = homeView.grade, t = homeView.term, sub = homeView.subject, isYW = sub === 'yw';
+  homeView ||= { grade: P.grade, term: P.term, subject: P.subject || 'math', topic: P.topic || null, lv: 'all' };
+  const g = homeView.grade, t = homeView.term, sub = homeView.subject, isYW = sub === 'yw', topic = !isYW && homeView.topic;
   const st = R.stats(P), lv = R.levelOf(st.stars), goal = P.settings.dailyGoal;
   const plan = C.todayPlan(P, subjSK(sub));
   const d = P.days[C.today()] || { n: 0, c: 0 };
   const due = plan.filter((p) => p.target === 'review').length;
-  const all = skillsOf(g, t), mastered = all.filter((s) => P.skills[s.id]?.mastered).length;
+  let all = viewSkills();
+  if (!isYW && !topic && homeView.lv === 'up') all = all.filter((s) => s.level >= 2);
+  const mastered = all.filter((s) => P.skills[s.id]?.mastered).length;
   const units = [];
   for (const sk of all) { let u = units.find((x) => x.name === sk.unit); if (!u) units.push((u = { name: sk.unit, list: [] })); u.list.push(sk); }
   const msg = d.goal ? '今天的目标完成啦！还想练就挑个题型闯关吧 🎉'
     : due ? `有 ${due} 个学过的题型该复习了，先把它们拿下！`
     : d.n ? `今天做了 ${d.n} 题，离目标还差 ${Math.max(0, goal - d.n)} 题，加油！`
     : pick([`今天的目标是 ${goal} 题，一起开始吧！`, isYW ? '每天练一点，字写得越来越漂亮！' : '每天练一点，数学越来越厉害！', '准备好了吗？点「今日任务」出发！']);
-  let dict = isYW ? all.filter((s) => /听写/.test(s.name)) : [];
-  if (isYW && !dict.length) dict = all.filter((s) => s.name === '看拼音写字'); // 一上还没有词语听写，先写单字
+  // 听写：先听写本册（四上）的词，再往前
+  const dict = isYW ? all.filter((s) => /听写/.test(s.name)).sort((a, b) => (b.id.endsWith('g4a') ? 1 : 0) - (a.id.endsWith('g4a') ? 1 : 0)) : [];
   const tag = (p) => p.target === 'review' ? '<span class="tag rv">复习</span>' : P.skills[p.skill.id]?.n ? '<span class="tag go">接着练</span>' : '<span class="tag nw">新学</span>';
   app.innerHTML = `<div class="page home">
     <header class="hello">
@@ -265,7 +283,7 @@ function showHome() {
         <div class="ringbox">${ring(d.n / goal, { size: 116, stroke: 12 })}<div class="ringlab"><b>${d.n}</b><span>/ ${goal} 题</span></div></div>
         <div class="tt"><div class="big">今日任务 ▶</div><div class="list">${plan.length ? plan.map((p) => `<div>${tag(p)}${esc(p.skill.name)}</div>`).join('') : '<div>任务都完成了！挑一个题型自由练吧</div>'}</div></div>
       </button>
-      ${isYW ? `<button class="tile t-ch t-dict" id="goDict"><span class="ti">✍️</span><b>听写</b><span>${dict.length ? '听一听，写一写，本册词语' : '这一册还没有听写'}</span></button>`
+      ${isYW ? `<button class="tile t-ch t-dict" id="goDict"><span class="ti">✍️</span><b>听写</b><span>${dict.length ? '听一听，写一写，课本词语' : '还没有听写题'}</span></button>`
         : `<button class="tile t-ch" id="goChallenge"><span class="ti">⚡</span><b>口算挑战</b><span>60 秒能答对几题？${st.challengeBest ? `<br>最好 ${st.challengeBest} 题` : ''}</span></button>`}
       <button class="tile t-wrong" id="goWrong"><span class="ti">📕</span><b>错题本</b><span>${P.wrong.length ? `${P.wrong.length} 道等你订正` : '空空的，真棒'}</span></button>
       <button class="tile t-test" id="goTest"><span class="ti">📝</span><b>综合测验</b><span>随机出题考考自己</span></button>
@@ -273,19 +291,24 @@ function showHome() {
     </div>
     <div class="termbar">
       <div class="seg subj" id="subjSeg">${Object.entries(SUBJECTS).map(([k, v]) => `<button data-s="${k}" class="${k === sub ? 'on' : ''}">${v.icon} ${v.name}</button>`).join('')}</div>
-      <div class="seg" id="gradeSeg">${[1, 2, 3, 4, 5, 6].map((x) => `<button data-g="${x}" class="${x === g ? 'on' : ''}">${C.GRADE_CN[x]}年级</button>`).join('')}</div>
-      <div class="seg" id="termSeg"><button data-t="1" class="${t === 1 ? 'on' : ''}">上册</button><button data-t="2" class="${t === 2 ? 'on' : ''}">下册</button></div>
+      ${isYW ? '' : `<div class="seg" id="gradeSeg">${[1, 2, 3, 4, 5, 6].map((x) => `<button data-g="${x}" class="${!topic && x === g ? 'on' : ''}">${C.GRADE_CN[x]}年级</button>`).join('')}${Object.entries(TOPICS).filter(([k]) => topicSK(k).length).map(([k, v]) => `<button data-topic="${k}" class="topicbtn ${topic === k ? 'on' : ''}">${v.icon} ${v.name}</button>`).join('')}</div>`}
+      ${isYW || topic ? '' : `<div class="seg" id="termSeg"><button data-t="1" class="${t === 1 ? 'on' : ''}">上册</button><button data-t="2" class="${t === 2 ? 'on' : ''}">下册</button></div>
+      <div class="seg" id="lvSeg"><button data-lv="all" class="${homeView.lv !== 'up' ? 'on' : ''}">全部</button><button data-lv="up" class="${homeView.lv === 'up' ? 'on' : ''}">提高 · 拓展</button></div>`}
       <div class="grow"></div>
-      <div class="termprog"><span>${C.termName(g, t)} · 已掌握 <b>${mastered}</b> / ${all.length}</span><span class="pbar"><i style="width:${all.length ? (mastered / all.length) * 100 : 0}%"></i></span></div>
+      <div class="termprog"><span>${isYW ? '一~四年级上册全集' : topic ? TOPICS[topic].name : C.termName(g, t)} · 已掌握 <b>${mastered}</b> / ${all.length}</span><span class="pbar"><i style="width:${all.length ? (mastered / all.length) * 100 : 0}%"></i></span></div>
     </div>
+    ${isYW && units.length > 1 ? `<div class="unitjump">${units.map((u, i) => `<button data-u="${i}">${esc(u.name)}</button>`).join('')}</div>` : ''}
+    ${topic ? `<div class="topicintro">${TOPICS[topic].icon} 从「用字母表示数」开始，一节一节往下学：每一节先看讲解和例题，再练习。学过的会进今日任务和复习。</div>` : ''}
     ${units.length ? units.map((u, i) => {
       const us = unitStyle(u.name, i), m = u.list.filter((s) => P.skills[s.id]?.mastered).length;
-      return `<section class="unitsec" style="--uc:${us.c};--ubg:${us.bg}"><div class="unithead"><span class="uicon">${us.icon}</span><span class="uname">${esc(u.name)}</span><span class="ucount">${m} / ${u.list.length}</span><span class="ubar"><i style="width:${(m / u.list.length) * 100}%"></i></span></div><div class="skills">${u.list.map(skillCard).join('')}</div></section>`;
-    }).join('') : `<div class="empty">${GRADES_LOADED.includes(g) ? '这一册还没有题型' : '这个年级的题库还在准备中'}</div>`}
+      return `<section class="unitsec" id="unit${i}" style="--uc:${us.c};--ubg:${us.bg}"><div class="unithead"><span class="uicon">${us.icon}</span><span class="uname">${esc(u.name)}</span><span class="ucount">${m} / ${u.list.length}</span><span class="ubar"><i style="width:${(m / u.list.length) * 100}%"></i></span></div><div class="skills">${u.list.map(skillCard).join('')}</div></section>`;
+    }).join('') : `<div class="empty">${isYW || topic ? '题库还在准备中' : GRADES_LOADED.includes(g) ? '这一册还没有题型' : '这个年级的题库还在准备中'}</div>`}
   </div>`;
-  const setView = () => { P.grade = homeView.grade; P.term = homeView.term; P.subject = homeView.subject; save(); showHome(); };
+  const setView = () => { P.grade = homeView.grade; P.term = homeView.term; P.subject = homeView.subject; P.topic = homeView.topic; save(); showHome(); };
   $$('#subjSeg button').forEach((b) => (b.onclick = () => { homeView.subject = b.dataset.s; setView(); }));
-  $$('#gradeSeg button').forEach((b) => (b.onclick = () => { homeView.grade = +b.dataset.g; setView(); }));
+  $$('#gradeSeg button').forEach((b) => (b.onclick = () => { if (b.dataset.topic) homeView.topic = b.dataset.topic; else { homeView.topic = null; homeView.grade = +b.dataset.g; } setView(); }));
+  $$('#lvSeg button').forEach((b) => (b.onclick = () => { homeView.lv = b.dataset.lv; showHome(); }));
+  $$('.unitjump button').forEach((b) => (b.onclick = () => $('#unit' + b.dataset.u)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
   $$('#termSeg button').forEach((b) => (b.onclick = () => { homeView.term = +b.dataset.t; setView(); }));
   $$('.sk').forEach((b) => (b.onclick = () => { const sk = BY[b.dataset.id]; const s = C.status(P, sk); startDrill([{ skill: sk, target: s === 'due' ? 'review' : s === 'mastered' ? 'free' : 'master' }], 'drill'); }));
   $('#goToday').onclick = () => plan.length ? startDrill(plan, 'today') : toast('今天的任务都完成了，挑一个题型自由练吧');
@@ -298,13 +321,14 @@ function showHome() {
 }
 function skillCard(sk) {
   const st = C.status(P, sk), s = P.skills[sk.id], acc = C.accuracy(s), need = P.settings.streak;
-  const pct = st === 'new' ? 0 : s.mastered ? 100 : Math.min(99, (s.streak / need) * 100);
-  const stars = st === 'new' ? 0 : s.mastered ? 3 : s.streak >= Math.ceil(need * 0.6) ? 2 : 1;
+  const cov = sk.items ? C.coverage(P, sk) : null;
+  const pct = st === 'new' ? 0 : s.mastered ? 100 : cov ? Math.min(99, (cov.ok / cov.total) * 100) : Math.min(99, (s.streak / need) * 100);
+  const stars = st === 'new' ? 0 : s.mastered ? 3 : (cov ? cov.ok / cov.total >= 0.6 : s.streak >= Math.ceil(need * 0.6)) ? 2 : 1;
   return `<button class="sk ${st}" data-id="${sk.id}">
     <div class="skt"><span class="stars">${[0, 1, 2].map((i) => `<i class="${i < stars ? 'on' : ''}">★</i>`).join('')}</span>${statusLabel[st] ? `<span class="st">${statusLabel[st]}</span>` : '<span class="st nw">新</span>'}</div>
     <div class="nm">${esc(sk.name)}</div>
     <div class="prog"><i style="width:${pct}%"></i></div>
-    <div class="meta"><span class="lv l${sk.level}">${C.LEVEL[sk.level]}</span>${sk.speed ? '<span>⚡ 口算</span>' : ''}${sk.process ? '<span>✎ 列式</span>' : ''}<span style="margin-left:auto">${s?.n ? `${s.n} 题 · ${Math.round(acc * 100)}%` : ''}</span></div>
+    <div class="meta"><span class="lv l${sk.level}">${C.LEVEL[sk.level]}</span>${sk.speed ? '<span>⚡ 口算</span>' : ''}${sk.process ? '<span>✎ 列式</span>' : ''}<span style="margin-left:auto">${cov ? `${sk.perDay ? '读过' : '已过'} ${cov.ok} / ${cov.total}${cov.bad ? ` · <span class="badn">错 ${cov.bad}</span>` : ''}` : s?.n ? `${s.n} 题 · ${Math.round(acc * 100)}%` : ''}</span></div>
   </button>`;
 }
 
@@ -327,9 +351,12 @@ function beginTask() {
   nextProblem();
 }
 function genProblem(sk) {
+  const byItem = !!(sk.items && sk.genItem && S && (S.mode === 'drill' || S.mode === 'today'));
   for (let i = 0; i < 5; i++) {
     try {
-      const p = sk.gen(makeRng(seed()));
+      let p;
+      if (byItem) { const k = C.pickItem(P, sk, Math.random, S.lastItem); p = sk.genItem(makeRng(seed()), sk.items[k]); p.item = k; S.lastItem = k; }
+      else p = sk.gen(makeRng(seed()));
       if ((S?.lastQ !== p.q) || i === 4) { if (S) S.lastQ = p.q; return p; }
     } catch (e) { console.error(sk.id, e); }
   }
@@ -389,9 +416,15 @@ const dropHP = () => { HP?.destroy(); HP = null; };
 function exitPractice() { dropHP(); pad = null; showHome(); }
 
 // ---- 例题 ----
+/** 专题的讲解：{ title, body: [文字 | {pre} | {fig}] } */
+const lessonHTML = (sk) => (sk.lesson ? `<div class="lesson"><div class="lh">📘 ${esc(sk.lesson.title)}</div>${sk.lesson.body.map((b) => (typeof b === 'string' ? `<p>${C.renderMarkup(b)}</p>` : b.pre != null ? `<pre>${esc(b.pre)}</pre>` : b.fig ? `<div class="fig">${b.fig}</div>` : '')).join('')}</div>` : '');
+const NUMS = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+/** 阅读套题的短文：标题、作者、各段（段首标 ①②③） */
+const passageHTML = (ps) => `<div class="ptitle">${C.renderMarkup(ps.title)}</div>${ps.by ? `<div class="pby">${esc(ps.by)}</div>` : ''}${ps.p.map((t, i) => `<p><span class="pn">${NUMS[i] || ''}</span>${C.renderMarkup(t)}</p>`).join('')}`;
 function exampleBody(sk, p) {
   const { q, after } = layoutQ(p, (a) => filled(a));
-  return `${figFirst(p) ? `<div class="fig">${p.fig}</div>` : ''}<div class="q">${q}</div>
+  const ps = p.passage && typeof p.passage === 'object' ? `<div class="expassage">${passageHTML(p.passage)}</div>` : '';
+  return `${ps}${figFirst(p) ? `<div class="fig">${p.fig}</div>` : ''}<div class="q">${q}</div>
     ${p.fig && !figFirst(p) ? `<div class="fig">${p.fig}</div>` : ''}
     ${after ? `<div class="after q">${after}</div>` : ''}
     <div class="exsteps"><div class="h">解题步骤</div><ol class="steps">${stepsHTML(p.steps)}</ol></div>
@@ -404,10 +437,11 @@ function showExample(sk) {
   const draw = () => {
     $('#left').innerHTML = `
       <div class="ph"><button class="btn ghost" id="back" style="padding:8px 10px">‹ 返回</button>
-        <div class="title"><div class="nm">📖 例题 · ${esc(sk.name)}</div><div class="sub">${C.termName(sk.grade, sk.term)} · ${esc(sk.unit)} · 先看懂，再动手</div></div>
+        <div class="title"><div class="nm">📖 例题 · ${esc(sk.name)}</div><div class="sub">${where(sk)} · ${esc(sk.unit)} · ${sk.lesson ? '先看讲解和例题' : '先看懂，再动手'}</div></div>
         <button class="iconbtn" id="readQ" title="读给我听">🔊</button></div>
       <div class="qcard example" id="qcard">
-        <div class="exhead">${mascot('think', 62)}<div class="bubble sm"><b>新题型！</b><span>先看数数老师做一道，弄懂每一步，再自己练。</span></div></div>
+        <div class="exhead">${mascot('think', 62)}<div class="bubble sm"><b>${sk.lesson ? '新的一节！' : '新题型！'}</b><span>${sk.lesson ? '先读讲解，再看数数老师做一道例题，弄懂每一步再自己练。' : '先看数数老师做一道，弄懂每一步，再自己练。'}</span></div></div>
+        ${lessonHTML(sk)}${sk.lesson ? '<div class="exlabel">例题</div>' : ''}
         ${exampleBody(sk, p)}
       </div>
       <div class="ops"><button class="btn" id="exMore">换一道例题</button><button class="btn pri submit" id="exGo">我看懂了，开始练 →</button></div>`;
@@ -423,8 +457,8 @@ function showExample(sk) {
 function exampleModal(sk) {
   const p = sk.gen(makeRng(seed()));
   R.stats(P).examples++;
-  modal(`<div class="exhead">${mascot('think', 54)}<div class="bubble sm"><b>例题</b><span>${esc(sk.name)}：看看这一道是怎么做的</span></div></div>
-    <div class="exbody">${exampleBody(sk, p)}</div>
+  modal(`<div class="exhead">${mascot('think', 54)}<div class="bubble sm"><b>${sk.lesson ? '讲解和例题' : '例题'}</b><span>${esc(sk.name)}：看看这一道是怎么做的</span></div></div>
+    <div class="exbody">${lessonHTML(sk)}${sk.lesson ? '<div class="exlabel">例题</div>' : ''}${exampleBody(sk, p)}</div>
     <div class="row"><button class="btn" data-a="read">🔊 读一读</button><button class="btn pri" data-a="ok">看懂了，回去做题</button></div>`,
   (o, close) => {
     $('[data-a=read]', o).onclick = () => speak(p.q + '。' + p.steps.filter((s) => typeof s === 'string').join('。'));
@@ -434,6 +468,7 @@ function exampleModal(sk) {
 
 /** 阅读题：题干 = 标题\n各段\n\n问题。拆成短文（横屏放左栏）和问题 */
 function splitPassage(sk, p) {
+  if (p.passage && typeof p.passage === 'object') return { ask: p.q, html: passageHTML(p.passage), set: true };
   const i = p.q.indexOf('\n\n');
   if (!(p.passage || sk.unit === '阅读方法') || i < 0) return null;
   const [title, ...paras] = p.q.slice(0, i).split('\n');
@@ -445,11 +480,12 @@ function renderPractice() {
   const sk = S.skill, p = S.problem, st = C.ss(P, sk.id);
   const kbd = P.settings.input === 'kbd';
   const modeName = { drill: '', today: `今日任务 ${S.ti + 1}/${S.tasks.length} · `, wrong: `错题重做 ${S.ti + 1}/${S.tasks.length} · `, test: `测验 ${S.ti + 1}/${S.tasks.length} · ` }[S.mode];
-  const targetName = { master: `连对 ${S.target === 'review' ? 3 : P.settings.streak} 题就掌握`, review: '复习：连对 3 题', free: '巩固练习', test: '' }[S.target] || '';
+  const cov = sk.items && S.target === 'master' && S.mode !== 'test' ? C.coverage(P, sk) : null;
+  const targetName = cov ? (sk.perDay ? '每篇全对算读过' : '每一条做对一遍就过完') : { master: `连对 ${S.target === 'review' ? 3 : P.settings.streak} 题就掌握`, review: '复习：连对 3 题', free: '巩固练习', test: '' }[S.target] || '';
   ensureShell();
 
   const need = S.target === 'review' ? 3 : P.settings.streak;
-  const dots = S.target === 'test' ? '' : S.target === 'free' ? `<span class="chip fire sm" id="streakChip">🔥 连对 ${st.streak}</span>` : `<div class="dots ${need > 6 ? 'small' : ''}" title="连对 ${st.streak}/${need}">${Array.from({ length: need }, (_, i) => `<i class="${i < st.streak ? 'on' : ''}"></i>`).join('')}</div>`;
+  const dots = S.target === 'test' ? '' : cov ? `<span class="chip sm cov" id="covChip">${sk.perDay ? '读过' : '已过'} ${cov.ok} / ${cov.total}</span>` : S.target === 'free' ? `<span class="chip fire sm" id="streakChip">🔥 连对 ${st.streak}</span>` : `<div class="dots ${need > 6 ? 'small' : ''}" title="连对 ${st.streak}/${need}">${Array.from({ length: need }, (_, i) => `<i class="${i < st.streak ? 'on' : ''}"></i>`).join('')}</div>`;
   const isYW = subj(sk) === 'yw';
   const rd = isYW ? splitPassage(sk, p) : null;
   const { q, after } = layoutQ(rd ? { ...p, q: rd.ask } : p, (a, k) => blankHTML(a, k, kbd), isYW || !!p.slots);
@@ -459,12 +495,12 @@ function renderPractice() {
   $('#left').innerHTML = `
     <div class="ph">
       <button class="btn ghost" id="back" style="padding:8px 10px">‹ 返回</button>
-      <div class="title"><div class="nm">${esc(sk.name)}</div><div class="sub">${modeName}${C.termName(sk.grade, sk.term)} · ${esc(sk.unit)}${targetName ? ' · ' + targetName : ''}${sk.speed && S.target !== 'test' ? ` · ⚡ 目标 ${sk.speed} 秒` : ''}</div></div>
+      <div class="title"><div class="nm">${esc(sk.name)}</div><div class="sub">${modeName}${where(sk)} · ${esc(sk.unit)}${targetName ? ' · ' + targetName : ''}${sk.speed && S.target !== 'test' ? ` · ⚡ 目标 ${sk.speed} 秒` : ''}</div></div>
       ${dots}
       <span class="chip gold sm">⭐ <b class="js-stars">${R.stats(P).stars}</b></span>
       <div class="timer" id="timer">0s</div>
     </div>
-    <div class="qcard ${rd ? 'reading' : ''}" id="qcard">
+    <div class="qcard ${rd ? 'reading' : ''} ${rd?.set ? 'rset' : ''}" id="qcard">
       ${rd ? `<div class="passage">${tools}${rd.html}</div><div class="askcol">` : tools}
       ${figFirst(p) ? `<div class="fig">${p.fig}</div>` : ''}<div class="q" id="q">${q}</div>
       ${p.fig && !figFirst(p) ? `<div class="fig">${p.fig}</div>` : ''}
@@ -599,7 +635,7 @@ function renderOps(state = 'ask') {
     $('#submit').onclick = submit; $('#reveal').onclick = () => reveal([]); $('#dunno').onclick = () => askAI('hint');
   } else if (state === 'next') {
     const canReview = sk.process && pad.hasInk() && S.firstOk;
-    ops.innerHTML = `${S.firstOk === false ? '<button class="btn purple" id="explain">🦉 还是不懂</button>' : ''}${canReview ? '<button class="btn purple" id="review">✎ 请老师看过程</button>' : ''}<button class="btn ok submit" id="next">${S.firstOk === false ? '我懂了，再来一道 →' : '下一题 →'}</button>`;
+    ops.innerHTML = `${S.firstOk === false ? '<button class="btn purple" id="explain">🦉 还是不懂</button>' : ''}${canReview ? '<button class="btn purple" id="review">✎ 请老师看过程</button>' : ''}<button class="btn ok submit" id="next">${S.firstOk === false ? (S.problem.passage ? '我懂了，读下一篇 →' : '我懂了，再来一道 →') : S.problem.passage ? '下一篇 →' : '下一题 →'}</button>`;
     $('#next').onclick = advance;
     if ($('#explain')) $('#explain').onclick = () => askAI('explain');
     if ($('#review')) $('#review').onclick = () => askAI('review');
@@ -622,7 +658,7 @@ function submit() {
 
   if (S.mode === 'test') {
     S.answered = true;
-    C.record(P, sk, { ok, ms, target: 'master' });
+    C.record(P, sk, { ok, ms, target: 'master', item: p.item });
     if (!ok) C.addWrong(P, sk, p, S.lastGiven);
     S.results.push({ skill: sk, problem: p, ok, given: S.lastGiven, ms });
     if (ok) gain(1, btn);
@@ -635,7 +671,7 @@ function submit() {
   if (S.tries === 0) {
     firstTry = true;
     S.firstOk = ok;
-    const ev = C.record(P, sk, { ok, ms, target: S.target === 'free' ? 'master' : S.target });
+    const ev = C.record(P, sk, { ok, ms, target: S.target === 'free' ? 'master' : S.target, item: p.item });
     if (S.mode === 'wrong') { const w = P.wrong.find((x) => x.id === S.tasks[S.ti].wrong?.id); if (w) { if (ok) { w.fixed = (w.fixed || 0) + 1; } else w.fixed = 0; } }
     if (!ok) C.addWrong(P, sk, p, S.lastGiven);
     S.events = ev;
@@ -670,7 +706,7 @@ function submit() {
     refreshDots();
     checkRewards();
     if (ev.needSpeed) toast(`全对了！再快一点：目标每题 ${ev.needSpeed.target} 秒（现在约 ${ev.needSpeed.median} 秒）`, 3500);
-    if (S.tries === 1 && P.settings.autoNext && !sk.process && !ev.justMastered && !ev.reviewPassed && !taskDone()) setTimeout(() => { if (S && S.problem === p && !S.chat.length) advance(); }, 900);
+    if (S.tries === 1 && P.settings.autoNext && !sk.process && !p.passage && !ev.justMastered && !ev.reviewPassed && !taskDone()) setTimeout(() => { if (S && S.problem === p && !S.chat.length) advance(); }, 900);
     else if (ev.justMastered || ev.reviewPassed || taskDone()) setTimeout(() => { if (S && S.problem === p) celebrate(ev); }, 500); // 半秒内已经离开这道题就不弹
   } else if (S.tries === 1) {
     sound('bad');
@@ -692,7 +728,7 @@ function reveal(res) {
   S.answered = true; S.revealed = true;
   if (S.firstOk === null) { // 没提交就看答案：算错一次
     S.firstOk = false; S.sessionStreak = 0;
-    C.record(P, S.skill, { ok: false, ms: Date.now() - S.t0, target: S.target === 'free' ? 'master' : S.target }); C.addWrong(P, S.skill, p, '（直接看了答案）'); save();
+    C.record(P, S.skill, { ok: false, ms: Date.now() - S.t0, target: S.target === 'free' ? 'master' : S.target, item: p.item }); C.addWrong(P, S.skill, p, '（直接看了答案）'); save();
   }
   $$('#feedback .result.try').forEach((x) => x.remove());
   const fb = $('#feedback');
@@ -709,6 +745,7 @@ function refreshDots() {
   const st = C.ss(P, S.skill.id), need = S.target === 'review' ? 3 : P.settings.streak;
   const d = $('.ph .dots'); if (d) d.innerHTML = Array.from({ length: need }, (_, i) => `<i class="${i < st.streak ? 'on' : ''}"></i>`).join('');
   const c = $('#streakChip'); if (c) c.textContent = `🔥 连对 ${st.streak}`;
+  const cv = $('#covChip'); if (cv && S.skill.items) { const x = C.coverage(P, S.skill); cv.textContent = `${S.skill.perDay ? '读过' : '已过'} ${x.ok} / ${x.total}`; }
 }
 
 function taskDone() {
@@ -724,8 +761,8 @@ function celebrate(ev) {
   const hasNextTask = S.ti < S.tasks.length - 1;
   if (ev.justMastered) {
     sound('win'); confetti();
-    const nextSk = skillsOf(sk.grade, sk.term).find((s) => s !== sk && !P.skills[s.id]?.mastered);
-    modal(`<div class="mbig">${mascot('cheer', 120)}</div><h2>🏆 掌握了「${esc(sk.name)}」！</h2><p>连续答对 ${P.settings.streak} 题${sk.speed ? '，速度也达标了' : ''}，奖励 <b class="gold">10 颗星</b>。<br>过几天数数会提醒你复习，记得牢牢的。</p>
+    const sib = siblings(sk), nextSk = [...sib.slice(sib.indexOf(sk) + 1), ...sib].find((s) => s !== sk && !P.skills[s.id]?.mastered);
+    modal(`<div class="mbig">${mascot('cheer', 120)}</div><h2>🏆 ${sk.items ? '过完' : '掌握'}了「${esc(sk.name)}」！</h2><p>${sk.items ? `全部 ${sk.items.length} ${sk.perDay ? '篇都全对读过' : '条都做对过'}了` : `连续答对 ${P.settings.streak} 题`}${sk.speed ? '，速度也达标了' : ''}，奖励 <b class="gold">10 颗星</b>。<br>过几天数数会提醒你复习，记得牢牢的。</p>
       <div class="row">${hasNextTask ? '<button class="btn pri" data-a="task">继续今日任务 →</button>' : nextSk && S.mode === 'drill' ? `<button class="btn pri" data-a="next">下一个：${esc(nextSk.name)} →</button>` : ''}<button class="btn" data-a="more">再巩固几道</button><button class="btn ghost" data-a="home">回首页</button></div>`,
     (o, close) => {
       o.querySelectorAll('button').forEach((b) => (b.onclick = () => {
@@ -761,7 +798,8 @@ function advance() {
   }
   // 练习模式：任务完成就进下一个任务；单次最多 30 题，避免卡死在一个题型上
   if (taskDone()) { if (S.ti < S.tasks.length - 1) { S.ti++; beginTask(); } else finishSession(); return; }
-  if (S.target !== 'free' && S.taskCount >= 30) {
+  const cap = S.mode === 'today' && S.skill.items ? S.skill.perDay || 8 : 30;
+  if (S.target !== 'free' && S.taskCount >= cap) {
     toast(`「${S.skill.name}」今天先练到这，明天接着练`, 3000);
     if (S.ti < S.tasks.length - 1) { S.ti++; beginTask(); return; }
     return finishSession();
@@ -812,7 +850,7 @@ async function askAI(mode, question) {
     mode, question,
     problem: {
       subject: subj(sk), grade: sk.grade, skillName: sk.name, tip: sk.tip,
-      text: (p.say ? `（听写，读给孩子听的是：${p.say}）` : '') + C.plainText(p.q) + (p.fig ? '（题目有配图）' : '') + (p.answer.some((a, k) => !p.q.includes(`{${k}}`)) ? ' 要填：' + p.answer.map((a) => (a.label || '') + (a.unit ? `（${a.unit}）` : '')).join('、') : ''),
+      text: (p.passage ? `短文《${p.passage.title}》：\n${p.passage.p.map((t, i) => NUMS[i] + C.plainText(t)).join('\n')}\n\n` : '') + (p.say ? `（听写，读给孩子听的是：${p.say}）` : '') + C.plainText(p.q) + (p.fig ? '（题目有配图）' : '') + (p.answer.some((a, k) => !p.q.includes(`{${k}}`)) ? ' 要填：' + p.answer.map((a) => (a.label || '') + (a.unit ? `（${a.unit}）` : '')).join('、') : ''),
       answerText: p.answer.map(C.answerText).join('；'),
       steps: p.steps.map((s) => (typeof s === 'string' ? C.plainText(s) : s.pre)),
     },
@@ -1033,7 +1071,7 @@ function showWrongBook() {
   app.innerHTML = `<div class="page">
     <div class="topbar"><button class="btn ghost" id="back">‹ 返回</button><h1>📕 错题本</h1><div class="grow"></div>${items.length ? '<button class="btn pri" id="redoAll">全部重做（最多 15 道）</button>' : ''}</div>
     <p class="muted" style="font-size:17px;margin-top:-6px">重做时原题做对后还要再做对一道同类新题；连续两次做对就移出错题本。订正一道得 2 颗星。</p>
-    ${items.length ? Object.entries(groups).map(([id, ws]) => `<div class="panel"><h3>${esc(BY[id].name)} <span class="muted" style="font-size:15px;font-weight:500">${C.termName(BY[id].grade, BY[id].term)} · ${ws.length} 道</span></h3>
+    ${items.length ? Object.entries(groups).map(([id, ws]) => `<div class="panel"><h3>${esc(BY[id].name)} <span class="muted" style="font-size:15px;font-weight:500">${where(BY[id])} · ${ws.length} 道</span></h3>
       ${ws.map((w) => `<div class="wrongitem"><div class="q">${C.renderMarkup(w.problem.q, () => '（ ）')}<div class="muted" style="font-size:15px">当时答：${esc(w.given)} · ${new Date(w.at).toLocaleDateString('zh-CN')}${w.fixed ? ` · 已做对 ${w.fixed} 次` : ''}</div></div><button class="btn" data-redo="${w.id}">重做</button><button class="btn ghost" data-del="${w.id}">移出</button></div>`).join('')}</div>`).join('') : `<div class="empty">${mascot('happy', 110)}<div>错题本是空的，太棒了！</div></div>`}
   </div>`;
   $('#back').onclick = showHome;
@@ -1045,11 +1083,11 @@ function showWrongBook() {
 
 // ---------------- 综合测验 ----------------
 function chooseTest() {
-  const g = P.grade, t = P.term;
-  const term = skillsOf(g, t), practiced = term.filter((s) => P.skills[s.id]?.n);
-  const before = subjSK().filter((s) => (s.grade < g || (s.grade === g && s.term < t)) && P.skills[s.id]?.n);
+  const g = P.grade, t = P.term, flat = curSubject() === 'yw' || !!homeView?.topic;
+  const term = homeView ? viewSkills() : skillsOf(g, t), practiced = term.filter((s) => P.skills[s.id]?.n);
+  const before = flat ? [] : subjSK().filter((s) => !s.topic && (s.grade < g || (s.grade === g && s.term < t)) && P.skills[s.id]?.n);
   modal(`<div class="mbig">${mascot('normal', 90)}</div><h2>📝 ${SUBJECTS[curSubject()].name}综合测验</h2><p>从题型里随机出题，做完统一看对错，错题自动进错题本。全对再奖 5 颗星！</p>
-    <div class="row"><div class="seg" id="tscope"><button data-s="practiced" class="on">练过的（${practiced.length} 个题型）</button><button data-s="term">本册全部（${term.length}）</button>${before.length ? `<button data-s="review">以前学的（${before.length}）</button>` : ''}</div></div>
+    <div class="row"><div class="seg" id="tscope"><button data-s="practiced" class="on">练过的（${practiced.length} 个题型）</button><button data-s="term">${flat ? '全部' : '本册全部'}（${term.length}）</button>${before.length ? `<button data-s="review">以前学的（${before.length}）</button>` : ''}</div></div>
     <div class="row"><div class="seg" id="tcount"><button data-n="10" class="on">10 题</button><button data-n="20">20 题</button><button data-n="30">30 题</button></div></div>
     <div class="row"><button class="btn pri" id="tgo">开始</button><button class="btn ghost" id="tx">取消</button></div>`,
   (o, close) => {
@@ -1060,7 +1098,7 @@ function chooseTest() {
     $('#tgo', o).onclick = () => {
       let pool = scope === 'term' ? term : scope === 'review' ? before : practiced;
       if (!pool.length) pool = term;
-      if (!pool.length) return toast('这一册还没有题型');
+      if (!pool.length) return toast('还没有题型');
       close();
       const tasks = Array.from({ length: n }, (_, i) => ({ skill: pool[(i + Math.floor(Math.random() * pool.length)) % pool.length], target: 'test' }));
       tasks.sort(() => Math.random() - 0.5);
@@ -1119,10 +1157,10 @@ async function showParent() {
     </div>
     <div class="panel"><h3>练过的题型（${practiced.length}）</h3>
       <table><tr><th>题型</th><th>科目</th><th>年级</th><th>状态</th><th>做题</th><th>近 20 题正确率</th><th>平均用时</th><th>最近</th></tr>
-      ${practiced.map((s) => { const x = P.skills[s.id]; return `<tr><td>${esc(s.name)}</td><td>${SUBJECTS[subj(s)].name}</td><td>${C.termName(s.grade, s.term)}</td><td>${statusLabel[C.status(P, s)] || ''}</td><td>${x.n}</td><td>${Math.round(C.accuracy(x) * 100)}%</td><td>${avg(s)}</td><td>${new Date(x.last).toLocaleDateString('zh-CN')}</td></tr>`; }).join('')}
+      ${practiced.map((s) => { const x = P.skills[s.id]; return `<tr><td>${esc(s.name)}</td><td>${SUBJECTS[subj(s)].name}</td><td>${where(s)}</td><td>${statusLabel[C.status(P, s)] || ''}</td><td>${x.n}</td><td>${Math.round(C.accuracy(x) * 100)}%</td><td>${avg(s)}</td><td>${new Date(x.last).toLocaleDateString('zh-CN')}</td></tr>`; }).join('')}
       </table>${practiced.length ? '' : '<p class="muted">还没开始练</p>'}
     </div>
-    <div class="panel"><h3>题库</h3><p class="muted">数学：${GRADES_LOADED.map((g) => C.GRADE_CN[g] + '年级').join('、') || '无'}，共 ${subjSK('math').length} 个题型；语文：${subjSK('yw').length} 个题型（${[...new Set(subjSK('yw').map((s) => s.unit))].sort((a, b) => YW_UNITS.indexOf(a) - YW_UNITS.indexOf(b)).join('、') || '还没有'}）。</p>
+    <div class="panel"><h3>题库</h3><p class="muted">数学：${GRADES_LOADED.map((g) => C.GRADE_CN[g] + '年级').join('、') || '无'}，共 ${subjSK('math').length} 个题型（其中提高 / 拓展 ${subjSK('math').filter((s) => s.level >= 2 && !s.topic).length} 个${Object.keys(TOPICS).map((k) => topicSK(k).length ? `，${TOPICS[k].name} ${topicSK(k).length} 节` : '').join('')}）；语文：${subjSK('yw').length} 个题型（${[...new Set(subjSK('yw').map((s) => s.unit))].sort((a, b) => YW_UNITS.indexOf(a) - YW_UNITS.indexOf(b)).join('、') || '还没有'}）。</p>
       <p class="muted" style="font-size:15px">${CL.cfg() ? '进度存在这台 iPad 上，并同步到云端。导入备份、清空进度也会同步到其他设备。' : '进度存在这台 iPad 上。没开云端同步时，隔一阵导出一份备份；换 iPad 或清了 Safari 数据后用「导入备份」恢复。'}</p>
       <button class="btn" id="export">导出备份</button> <button class="btn" id="import">导入备份</button><input type="file" id="importFile" accept=".json,application/json" hidden> <button class="btn ghost" id="reset" style="color:var(--bad)">清空所有进度</button></div>
   </div>`;
