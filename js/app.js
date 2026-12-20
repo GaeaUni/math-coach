@@ -43,8 +43,8 @@ const subj = (sk) => sk.subject || 'math';
 const SUBJECTS = { math: { name: '数学', icon: '🔢' }, yw: { name: '语文', icon: '📖' } };
 const curSubject = () => homeView?.subject || P.subject || 'math';
 const subjSK = (sub = curSubject()) => SK.filter((s) => subj(s) === sub);
-// 语文板块的固定顺序（新版不分年级；后面是旧版按年级的板块）
-const YW_UNITS = ['字音', '字形', '字义', '写字听写', '词语', '成语', '句子', '标点符号', '修辞手法', '古诗词', '日积月累', '阅读理解', '拼音', '识字写字', '字音字形', '词语积累', '标点与修辞', '古诗文', '积累运用', '阅读方法'];
+// 语文板块的固定顺序（主攻四年级上册 + 系统涵盖一～四上全部字词与阅读技巧；后面是旧版兼容）
+const YW_UNITS = ['四上同步主攻', '阅读方法与技巧', '阅读理解', '写字听写', '词语', '字音', '字形', '字义', '成语', '句子', '标点符号', '修辞手法', '古诗词', '日积月累', '拼音', '识字写字', '字音字形', '词语积累', '标点与修辞', '古诗文', '积累运用', '阅读方法'];
 const unitOrder = (l) => l.sort((a, b) => YW_UNITS.indexOf(a.unit) - YW_UNITS.indexOf(b.unit));
 // 专题（不按年级的一整套，如方程专题）
 const TOPICS = { fc: { name: '方程专题', icon: '⚖️' } };
@@ -257,6 +257,7 @@ function showHome() {
   const due = plan.filter((p) => p.target === 'review').length;
   let all = viewSkills();
   if (!isYW && !topic && homeView.lv === 'up') all = all.filter((s) => s.level >= 2);
+  if (isYW && homeView.ywMode === 'focus') all = all.filter((s) => s.unit === '四上同步主攻' || s.unit === '阅读方法与技巧' || s.unit === '阅读理解' || /g4a|ci-4|moxie-34|yicuo/.test(s.id));
   const mastered = all.filter((s) => P.skills[s.id]?.mastered).length;
   const units = [];
   for (const sk of all) { let u = units.find((x) => x.name === sk.unit); if (!u) units.push((u = { name: sk.unit, list: [] })); u.list.push(sk); }
@@ -291,12 +292,13 @@ function showHome() {
     </div>
     <div class="termbar">
       <div class="seg subj" id="subjSeg">${Object.entries(SUBJECTS).map(([k, v]) => `<button data-s="${k}" class="${k === sub ? 'on' : ''}">${v.icon} ${v.name}</button>`).join('')}</div>
-      ${isYW ? '' : `<div class="seg" id="gradeSeg">${[1, 2, 3, 4, 5, 6].map((x) => `<button data-g="${x}" class="${!topic && x === g ? 'on' : ''}">${C.GRADE_CN[x]}年级</button>`).join('')}${Object.entries(TOPICS).filter(([k]) => topicSK(k).length).map(([k, v]) => `<button data-topic="${k}" class="topicbtn ${topic === k ? 'on' : ''}">${v.icon} ${v.name}</button>`).join('')}</div>`}
+      ${isYW ? `<div class="seg" id="ywModeSeg"><button data-ym="all" class="${homeView.ywMode !== 'focus' ? 'on' : ''}">四上 + 一~四上全集</button><button data-ym="focus" class="${homeView.ywMode === 'focus' ? 'on' : ''}">🎯 只看四上与阅读</button></div>` : `<div class="seg" id="gradeSeg">${[1, 2, 3, 4, 5, 6].map((x) => `<button data-g="${x}" class="${!topic && x === g ? 'on' : ''}">${C.GRADE_CN[x]}年级</button>`).join('')}${Object.entries(TOPICS).filter(([k]) => topicSK(k).length).map(([k, v]) => `<button data-topic="${k}" class="topicbtn ${topic === k ? 'on' : ''}">${v.icon} ${v.name}</button>`).join('')}</div>`}
       ${isYW || topic ? '' : `<div class="seg" id="termSeg"><button data-t="1" class="${t === 1 ? 'on' : ''}">上册</button><button data-t="2" class="${t === 2 ? 'on' : ''}">下册</button></div>
       <div class="seg" id="lvSeg"><button data-lv="all" class="${homeView.lv !== 'up' ? 'on' : ''}">全部</button><button data-lv="up" class="${homeView.lv === 'up' ? 'on' : ''}">提高 · 拓展</button></div>`}
       <div class="grow"></div>
-      <div class="termprog"><span>${isYW ? '一~四年级上册全集' : topic ? TOPICS[topic].name : C.termName(g, t)} · 已掌握 <b>${mastered}</b> / ${all.length}</span><span class="pbar"><i style="width:${all.length ? (mastered / all.length) * 100 : 0}%"></i></span></div>
+      <div class="termprog"><span>${isYW ? (homeView.ywMode === 'focus' ? '四上主攻与阅读' : '四上主攻 · 含一~四上全集') : topic ? TOPICS[topic].name : C.termName(g, t)} · 已掌握 <b>${mastered}</b> / ${all.length}</span><span class="pbar"><i style="width:${all.length ? (mastered / all.length) * 100 : 0}%"></i></span></div>
     </div>
+    ${isYW ? `<div class="topicintro">🎯 <b>四年级上册系统训练</b>：先学「四上同步主攻」与「阅读方法与技巧」（每节带方法讲解与答题公式），再练 122 篇阅读实战，配合下方一～四上 100% 字词句诗全集把基础打牢。</div>` : ''}
     ${isYW && units.length > 1 ? `<div class="unitjump">${units.map((u, i) => `<button data-u="${i}">${esc(u.name)}</button>`).join('')}</div>` : ''}
     ${topic ? `<div class="topicintro">${TOPICS[topic].icon} 从「用字母表示数」开始，一节一节往下学：每一节先看讲解和例题，再练习。学过的会进今日任务和复习。</div>` : ''}
     ${units.length ? units.map((u, i) => {
@@ -308,6 +310,7 @@ function showHome() {
   $$('#subjSeg button').forEach((b) => (b.onclick = () => { homeView.subject = b.dataset.s; setView(); }));
   $$('#gradeSeg button').forEach((b) => (b.onclick = () => { if (b.dataset.topic) homeView.topic = b.dataset.topic; else { homeView.topic = null; homeView.grade = +b.dataset.g; } setView(); }));
   $$('#lvSeg button').forEach((b) => (b.onclick = () => { homeView.lv = b.dataset.lv; showHome(); }));
+  $$('#ywModeSeg button').forEach((b) => (b.onclick = () => { homeView.ywMode = b.dataset.ym; showHome(); }));
   $$('.unitjump button').forEach((b) => (b.onclick = () => $('#unit' + b.dataset.u)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
   $$('#termSeg button').forEach((b) => (b.onclick = () => { homeView.term = +b.dataset.t; setView(); }));
   $$('.sk').forEach((b) => (b.onclick = () => { const sk = BY[b.dataset.id]; const s = C.status(P, sk); startDrill([{ skill: sk, target: s === 'due' ? 'review' : s === 'mastered' ? 'free' : 'master' }], 'drill'); }));
@@ -1160,9 +1163,9 @@ async function showParent() {
       ${practiced.map((s) => { const x = P.skills[s.id]; return `<tr><td>${esc(s.name)}</td><td>${SUBJECTS[subj(s)].name}</td><td>${where(s)}</td><td>${statusLabel[C.status(P, s)] || ''}</td><td>${x.n}</td><td>${Math.round(C.accuracy(x) * 100)}%</td><td>${avg(s)}</td><td>${new Date(x.last).toLocaleDateString('zh-CN')}</td></tr>`; }).join('')}
       </table>${practiced.length ? '' : '<p class="muted">还没开始练</p>'}
     </div>
-    <div class="panel"><h3>题库</h3><p class="muted">数学：${GRADES_LOADED.map((g) => C.GRADE_CN[g] + '年级').join('、') || '无'}，共 ${subjSK('math').length} 个题型（其中提高 / 拓展 ${subjSK('math').filter((s) => s.level >= 2 && !s.topic).length} 个${Object.keys(TOPICS).map((k) => topicSK(k).length ? `，${TOPICS[k].name} ${topicSK(k).length} 节` : '').join('')}）；语文：${subjSK('yw').length} 个题型（${[...new Set(subjSK('yw').map((s) => s.unit))].sort((a, b) => YW_UNITS.indexOf(a) - YW_UNITS.indexOf(b)).join('、') || '还没有'}）。</p>
+    <div class="panel"><h3>题库${window.MC_VER ? ` <span class="muted" style="font-size:14px;font-weight:500">v${esc(window.MC_VER)}</span>` : ''}</h3><p class="muted">数学：${GRADES_LOADED.map((g) => C.GRADE_CN[g] + '年级').join('、') || '无'}，共 ${subjSK('math').length} 个题型（其中提高 / 拓展 ${subjSK('math').filter((s) => s.level >= 2 && !s.topic).length} 个${Object.keys(TOPICS).map((k) => topicSK(k).length ? `，${TOPICS[k].name} ${topicSK(k).length} 节` : '').join('')}）；语文：${subjSK('yw').length} 个题型（${[...new Set(subjSK('yw').map((s) => s.unit))].sort((a, b) => YW_UNITS.indexOf(a) - YW_UNITS.indexOf(b)).join('、') || '还没有'}）。</p>
       <p class="muted" style="font-size:15px">${CL.cfg() ? '进度存在这台 iPad 上，并同步到云端。导入备份、清空进度也会同步到其他设备。' : '进度存在这台 iPad 上。没开云端同步时，隔一阵导出一份备份；换 iPad 或清了 Safari 数据后用「导入备份」恢复。'}</p>
-      <button class="btn" id="export">导出备份</button> <button class="btn" id="import">导入备份</button><input type="file" id="importFile" accept=".json,application/json" hidden> <button class="btn ghost" id="reset" style="color:var(--bad)">清空所有进度</button></div>
+      <button class="btn" id="export">导出备份</button> <button class="btn" id="import">导入备份</button><input type="file" id="importFile" accept=".json,application/json" hidden>${window.MC_STATIC ? ' <button class="btn" id="forceUpdate">检查更新</button>' : ''} <button class="btn ghost" id="reset" style="color:var(--bad)">清空所有进度</button></div>
   </div>`;
   $('#back').onclick = showHome;
   $('#kidname').onchange = (e) => { P.name = e.target.value.trim() || '小朋友'; save(); };
@@ -1211,6 +1214,14 @@ async function showParent() {
     } catch (err) { toast('导入失败：' + err.message, 3500); }
   };
   $('#export').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(P, null, 1)], { type: 'application/json' })); a.download = `数学小教练备份-${C.today()}.json`; a.click(); };
+  if ($('#forceUpdate')) $('#forceUpdate').onclick = async () => {
+    toast('正在检查最新版本…', 4000);
+    try {
+      if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k);
+      if ('serviceWorker' in navigator) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    } catch {}
+    location.reload();
+  };
   $('#reset').onclick = () => { if (confirm('确定清空所有做题记录、星星、徽章和错题本吗？不能恢复。')) { const keep = { name: P.name, grade: P.grade, term: P.term, settings: P.settings }; P = { ...C.newProgress(), ...keep, epoch: Date.now() }; R.stats(P); save(); showParent(); } };
 }
 
@@ -1219,7 +1230,17 @@ window.__mc = { get S() { return S; }, get SK() { return SK; }, get P() { return
 
 (async () => {
   try { navigator.storage?.persist?.(); } catch {}
-  if (window.MC_STATIC && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('离线缓存没注册上：', e.message));
+  if (window.MC_STATIC && 'serviceWorker' in navigator) {
+    const hadCtrl = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadCtrl || sessionStorage.getItem('mc:reloaded') === window.MC_VER) return;
+      sessionStorage.setItem('mc:reloaded', window.MC_VER || '1');
+      location.reload();
+    });
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch((e) => console.warn('离线缓存没注册上：', e.message));
+  }
   await Promise.all([loadContent(), loadProgress()]);
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   showHome();

@@ -209,7 +209,8 @@ export function todayPlan(prog, skills) {
   const learning = mine.filter((s) => status(prog, s, now) === 'learning')
     .sort((a, b) => (a.nograde && b.nograde ? last(a) - last(b) : (accuracy(prog.skills[a.id]) ?? 1) - (accuracy(prog.skills[b.id]) ?? 1))).slice(0, 2);
   const cur = mine.filter((s) => s.topic || s.nograde || (s.grade === prog.grade && s.term === prog.term));
-  const fresh = cur.filter((s) => status(prog, s, now) === 'new').sort((a, b) => (a.nograde || b.nograde ? 0 : (b.level >= 2) - (a.level >= 2))).slice(0, learning.length ? 1 : 2);
+  const ywPri = (s) => (s.unit === '四上同步主攻' ? 0 : s.unit === '阅读方法与技巧' ? 1 : /g4a|ci-4|moxie-34/.test(s.id) ? 2 : 3);
+  const fresh = cur.filter((s) => status(prog, s, now) === 'new').sort((a, b) => (a.nograde && b.nograde ? ywPri(a) - ywPri(b) : a.nograde || b.nograde ? 0 : (b.level >= 2) - (a.level >= 2))).slice(0, learning.length ? 1 : 2);
   const plan = [...due.map((s) => ({ skill: s, target: 'review' })), ...learning.map((s) => ({ skill: s, target: 'master' })), ...fresh.map((s) => ({ skill: s, target: 'master' }))];
   if (skills.some((s) => s.nograde) && !plan.some((p) => p.skill.perDay)) {
     const rd = mine.filter((s) => s.perDay && status(prog, s, now) !== 'mastered').sort((a, b) => last(a) - last(b))[0];

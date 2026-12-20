@@ -1,13 +1,20 @@
-// 词语（新版，不分年级）：一上～四上课本里的词放进句子里用。全是全集题型，条目按年级顺序（一上在前）。
+// 词语（四上优先，完整涵盖一上～四上 100% 全部课本词语表词语）：每个词放进语境句子里用，全员配系统方法课 lesson。
 // 数据都在 data/cy-*.js，格式写在各数据文件开头。
 import { cover, pickOne } from './kit.js';
 import CI_1A from './data/cy-ci-1a.js';
+import CI_1A_2 from './data/cy-ci-1a-2.js';
 import CI_1B from './data/cy-ci-1b.js';
+import CI_1B_2 from './data/cy-ci-1b-2.js';
 import CI_2A from './data/cy-ci-2a.js';
+import CI_2A_2 from './data/cy-ci-2a-2.js';
 import CI_2B from './data/cy-ci-2b.js';
+import CI_2B_2 from './data/cy-ci-2b-2.js';
 import CI_3A from './data/cy-ci-3a.js';
+import CI_3A_2 from './data/cy-ci-3a-2.js';
 import CI_3B from './data/cy-ci-3b.js';
+import CI_3B_2 from './data/cy-ci-3b-2.js';
 import CI_4A from './data/cy-ci-4a.js';
+import CI_4A_2 from './data/cy-ci-4a-2.js';
 import JINYI from './data/cy-jinyi.js';
 import FANYI from './data/cy-fanyi.js';
 import DAPEI from './data/cy-dapei.js';
@@ -38,10 +45,10 @@ function parseFill(line, where) {
 const blank = (s) => s.replace(/\{.+?\}/, '{0}');
 
 /** 一组选词填空条目做成一个全集题型 */
-function fillSkill({ id, name, tip, level, lines, lead, method, hint }) {
+function fillSkill({ id, name, tip, level, lesson, lines, lead, method, hint }) {
   const items = lines.map((l, i) => parseFill(l, `${id} 第 ${i + 1} 条`));
   return cover({
-    id, unit: UNIT, name, tip, level, items,
+    id, unit: UNIT, name, tip, level, lesson, items,
     genItem(r, it) {
       return {
         q: `${lead}\n${blank(it.s)}`,
@@ -52,6 +59,16 @@ function fillSkill({ id, name, tip, level, lines, lead, method, hint }) {
     },
   });
 }
+
+const CI_LESSON = (termLabel) => ({
+  title: `课本词语选词填空方法（${termLabel}）`,
+  body: [
+    `这一套全集把统编版**${termLabel}**词语表的**全部词语一个不漏**都放进了句子里，用来练「真正会用」，而不只是死记硬背。`,
+    '做选词填空按「三步验证法」走：',
+    { pre: '1. 读整句，圈出关键线索词（时间、地点、动作、特征、心情）；\n2. 辨选项，想清每个词的意思和常见搭配；\n3. 代进去通读一遍：既符合句意、又符合习惯搭配的才对。' },
+    '⚠️ 易错提醒：遇到意思接近的两个词，重点比一比它们的**搭配对象**、**程度轻重**和**具体特征**，不要只看字面猜！',
+  ],
+});
 
 const CI = {
   lead: '选词填空：',
@@ -85,6 +102,15 @@ function fanyiSkill(lines) {
   return cover({
     id: 'yw-cy-fanyi', unit: UNIT, name: '反义词运用', level: 1, items,
     tip: '反义词意思相反，放进句子里前后对照读一读，别错选成近义词',
+    lesson: {
+      title: '反义词辨析与运用口诀',
+      body: [
+        '反义词是**意思正相反或相对**的两个词，并且通常**词性一致、字数相当**（如「宽阔」对「狭窄」，「犹豫」对「果断」）。',
+        '找反义词按三步走：',
+        { pre: '1. 先把原词放回句子里读懂它的具体意思；\n2. 找意思正相反的词（可先给每个字分别找反义字，如「深—浅」「宽—窄」）；\n3. 代回句子前后对比，看是否通顺自然。' },
+        '⚠️ 常见坑：题目明明问「反义词」，粗心选成了**近义词**；或者忽略多义词在句中的具体意思（比如「骄傲」表「自满」时反义词是「谦虚」，表「自豪」时反义词是「自卑」）。',
+      ],
+    },
     genItem(r, it) {
       if (it.kind === 'fill') {
         return {
@@ -145,6 +171,15 @@ function jiegouSkill(lines) {
   return cover({
     id: 'yw-cy-jiegou', unit: UNIT, name: '词语结构', level: 2, items,
     tip: '先看清叠字或固定字的位置（ABB / AABB / ABAB / ABAC / AABC / ABCC / 带然 / 带乎），再放进句子里读一读',
+    lesson: {
+      title: '小学常见词语结构速记表',
+      body: [
+        '辨别词语结构最稳的办法，是用字母 **A、B、C** 给每个字标号，相同字标相同字母，不同字标不同字母。',
+        { pre: 'ABB ：金灿灿、绿油油、静悄悄（后两字相同）\nAABB：高高兴兴、密密层层、来来往往（前两同、后两同）\nABAB：研究研究、打扫打扫、雪白雪白（两字整体重复）\nABAC：人山人海、自由自在、一五一十（第 1、3 字相同）\nAABC：津津有味、念念不忘、彬彬有礼（前两字相同）\nABCC：得意洋洋、白发苍苍、生机勃勃（后两字相同）' },
+        '还有带固定字的词：带「然」（突然、忽然、居然、竟然）和带「乎」（热乎乎、胖乎乎、似乎）。',
+        '⚠️ 易错提醒：把「AABB」和「ABAB」混在一起，或者看到「带两字相同」没数清位置就把「AABC」当成「ABCC」；填入句子时还要兼顾句意通顺！',
+      ],
+    },
     genItem(r, it) {
       if (it.mode === 'use') {
         return {
@@ -200,6 +235,15 @@ function duoyiSkill(groups) {
   return cover({
     id: 'yw-cy-duoyi', unit: UNIT, name: '一词多义', level: 3, items,
     tip: '同一个词在不同句子里意思不同，要把每个义项代回原句读一读再选',
+    lesson: {
+      title: '一词多义「代入验证法」',
+      body: [
+        '同一个词在不同句子里意思可能完全不同。比如「新鲜」：',
+        { pre: '· 刚摘下来的草莓很新鲜 → 没有变质、刚生产出来\n· 山里的空气真新鲜 → 清新、没有污染\n· 这件新奇的事真新鲜 → 少见、新奇' },
+        '解题三步法：\n1. 先看加粗词**描写的是什么对象**（食物？空气？事情？态度？）；\n2. 把每个义项逐一代回原句替换加粗词读一读；\n3. 读起来最贴切、不别扭的那一项就是答案。',
+        '⚠️ 易错提醒：不要只记住词语最常用的那一个意思，一定要结合句子上下文判断！',
+      ],
+    },
     genItem(r, it) {
       return {
         q: `选出句中加粗词语的意思：\n${it.s}\n${Q(it.w)}在这里的意思是：{0}`,
@@ -244,6 +288,15 @@ function secaiSkill(lines) {
   return cover({
     id: 'yw-cy-secai', unit: UNIT, name: '词语感情色彩', level: 2, items,
     tip: '带着称赞喜爱的是褒义词，带着批评讨厌的是贬义词，客观说明不带褒贬的是中性词',
+    lesson: {
+      title: '褒义 · 贬义 · 中性词一眼分辨',
+      body: [
+        '词语像人说话一样，常常带着「夸奖」或「批评」的感情色彩：',
+        { pre: '褒义词（夸奖、喜爱）：果断、勤劳、足智多谋、英勇无畏\n贬义词（批评、讨厌）：武断、懒惰、诡计多端、耀武扬威\n中性词（客观说明）：结果、保护、山川、走路' },
+        '解题两步走：\n1. 想想这个词平时用来**夸人**还是**批评人**，还是客观陈述事实；\n2. 放进句子里看整句话的语气（表扬用褒义词，批评用贬义词，不能混用）。',
+        '⚠️ 易错提醒：像「足智多谋」和「诡计多端」、「果断」和「武断」意思接近，但褒贬正好相反，考试最爱把它们放在一起考！',
+      ],
+    },
     genItem(r, it) {
       if (it.mode === 'judge') {
         return {
@@ -286,6 +339,15 @@ function guileiSkill(lines) {
   return cover({
     id: 'yw-cy-guilei', unit: UNIT, name: '词语归类找不同', level: 1, items,
     tip: '先把三个属于同一类的词找出来，剩下的那一个就是不同类',
+    lesson: {
+      title: '词语归类「找共同标准法」',
+      body: [
+        '给四个词找不同类，不能凭第一眼感觉，要找到**其中三个词共同属于哪一类**。',
+        '小学常见的五大分类标准：',
+        { pre: '1. 按事物类别：水果 / 蔬菜 / 乐器 / 文具 / 昆虫 / 传统节日\n2. 按包含关系：如「铅笔、橡皮、尺子」是具体文具，「文具」是总称\n3. 按感情色彩：三个褒义词 + 一个贬义词\n4. 按季节或时间：三个描写春天 + 一个描写冬天\n5. 按词性或结构：三个动词 + 一个名词' },
+        '⚠️ 易错提醒：一定要先说得出「另外三个同属于什么类」，再选落单的那个，确保理由唯一！',
+      ],
+    },
     genItem(r, it) {
       return {
         q: '下面四个词中，不属于同一类的是：{0}',
@@ -301,13 +363,42 @@ function guileiSkill(lines) {
   });
 }
 
+const JINYI_LESSON = {
+  title: '近义词辨析「四把尺子」',
+  body: [
+    '近义词意思相近，但在句子里往往只有一个最恰当。遇到拿不准的近义词，用「四把尺子」量一量：',
+    { pre: '1. 看搭配对象：如「发现」秘密/规律 vs「发明」电灯/机器\n2. 看程度轻重：如「请求」语气轻 vs「恳求」语气重\n3. 看范围大小：如「事情」范围大 vs「事件」指较重大的事\n4. 看感情色彩：如「鼓励」褒义 vs「怂恿」贬义' },
+    '⚠️ 易错提醒：别只看单个词的意思，一定要把两个候选词分别放回原句默读，听一听哪个最贴切自然。',
+  ],
+};
+const DAPEI_LESSON = {
+  title: '词语搭配「三类黄金规则」',
+  body: [
+    '把句子写通顺的关键是词语搭配得当，小学常考三大搭配：',
+    { pre: '1. 形容词 + 的 + 名词：抓事物特点（宽阔的马路、柔和的月光）\n2. 副词 + 地 + 动词：抓动作样子（仔细地观察、飞快地奔跑）\n3. 动词 + 名词（动宾）：抓动作与对象（改正错误、端正态度、发扬精神）' },
+    '⚠️ 易错提醒：动宾搭配最容易写串——比如可以说「改正错误」「改进方法」「改善生活」，不能说「改进错误」！',
+  ],
+};
+const LIANGCI_LESSON = {
+  title: '量词搭配「看形状、想特点」',
+  body: [
+    '汉语的量词很有画面感，跟着事物的**形状、大小和特点**走：',
+    { pre: '细长弯曲 → 一条（小河、围巾、鱼）    平平扁扁 → 一张（纸、桌子、嘴）\n成对成双 → 一双 / 一副（手套、眼镜） 有柄可握 → 一把（伞、椅子、剪刀）\n高大稳重 → 一座（大山、大桥、楼房） 颗粒微小 → 一粒 / 一颗（米、星星）' },
+    '⚠️ 易错提醒：同一个事物换个观察角度量词可能变（如「一轮明月」「一弯新月」），一定要结合句子里的形容词来选！',
+  ],
+};
+
 export default [
-  fillSkill({ id: 'yw-cy-ci-1', name: '词语填空（一年级）', level: 1, lines: [...CI_1A, ...CI_1B], ...CI }),
-  fillSkill({ id: 'yw-cy-ci-2', name: '词语填空（二年级）', level: 1, lines: [...CI_2A, ...CI_2B], ...CI }),
-  fillSkill({ id: 'yw-cy-ci-3', name: '词语填空（三年级）', level: 2, lines: [...CI_3A, ...CI_3B], ...CI }),
-  fillSkill({ id: 'yw-cy-ci-4', name: '词语填空（四年级上册）', level: 2, lines: CI_4A, ...CI }),
+  // 四年级上册置顶，紧跟三下→三上→二下→二上→一下→一上，1a~4a 全部 1,602 个课本词 100% 覆盖
+  fillSkill({ id: 'yw-cy-ci-4', name: '词语填空（四年级上册）', level: 2, lesson: CI_LESSON('四年级上册'), lines: [...CI_4A, ...CI_4A_2], ...CI }),
+  fillSkill({ id: 'yw-cy-ci-3b', name: '词语填空（三年级下册）', level: 2, lesson: CI_LESSON('三年级下册'), lines: [...CI_3B, ...CI_3B_2], ...CI }),
+  fillSkill({ id: 'yw-cy-ci-3', name: '词语填空（三年级上册）', level: 2, lesson: CI_LESSON('三年级上册'), lines: [...CI_3A, ...CI_3A_2], ...CI }),
+  fillSkill({ id: 'yw-cy-ci-2b', name: '词语填空（二年级下册）', level: 1, lesson: CI_LESSON('二年级下册'), lines: [...CI_2B, ...CI_2B_2], ...CI }),
+  fillSkill({ id: 'yw-cy-ci-2', name: '词语填空（二年级上册）', level: 1, lesson: CI_LESSON('二年级上册'), lines: [...CI_2A, ...CI_2A_2], ...CI }),
+  fillSkill({ id: 'yw-cy-ci-1b', name: '词语填空（一年级下册）', level: 1, lesson: CI_LESSON('一年级下册'), lines: [...CI_1B, ...CI_1B_2], ...CI }),
+  fillSkill({ id: 'yw-cy-ci-1', name: '词语填空（一年级上册）', level: 1, lesson: CI_LESSON('一年级上册'), lines: [...CI_1A, ...CI_1A_2], ...CI }),
   fillSkill({
-    id: 'yw-cy-jinyi', name: '近义词辨析', level: 2, lines: JINYI,
+    id: 'yw-cy-jinyi', name: '近义词辨析', level: 2, lesson: JINYI_LESSON, lines: JINYI,
     lead: '选出最恰当的词语填入句子：',
     tip: '近义词意思相近，但轻重、搭配对象、使用范围不同，放进句子仔细辨别',
     method: '先辨清几个近义词在搭配、范围或轻重上的差别，再放进句子里读一读',
@@ -315,14 +406,14 @@ export default [
   }),
   fanyiSkill(FANYI),
   fillSkill({
-    id: 'yw-cy-dapei', name: '词语搭配', level: 1, lines: DAPEI,
+    id: 'yw-cy-dapei', name: '词语搭配', level: 1, lesson: DAPEI_LESSON, lines: DAPEI,
     lead: '选出搭配最恰当的词语填入句子：',
     tip: '词语搭配要看清对象：动宾要合动作，形容词要合特点，状语要合情景',
     method: '把每个词和前后词语连起来读一读，看意思和习惯搭配是否恰当',
     hint: '看清横线前后搭配的是什么事物或动作，再把每个选项连起来读一读',
   }),
   fillSkill({
-    id: 'yw-cy-liangci', name: '量词搭配', level: 1, lines: LIANGCI,
+    id: 'yw-cy-liangci', name: '量词搭配', level: 1, lesson: LIANGCI_LESSON, lines: LIANGCI,
     lead: '在句子里填入恰当的量词：',
     tip: '量词跟着事物的样子和特点走：细长的用条、平平的用张、有把手的用把',
     method: '先想清句子里说的是什么事物、它有什么样子和特点，再选最贴切的量词',
