@@ -31,7 +31,35 @@ async function fail(c, r) {
   if (r.status === 401) return new Error('令牌不对或已经过期，请重新生成');
   if (r.status === 403 && /rate limit/i.test(msg)) return new Error('同步太频繁，GitHub 暂时限流，过一会儿会自动再试');
   if (r.status === 403) return new Error('令牌没有这个仓库的读写权限（生成令牌时 Contents 要选 Read and write）');
-  if (r.status === 404) return new Error(`找不到仓库 ${c.repo}（名字不对，或生成令牌时没选这个仓库）`);
+  if (r.status === 404) {
+    let tip = '';
+    try {
+      const u = await fetch('https://api.github.com/user', {
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${c.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+      });
+      if (u.ok) {
+        const login = (await u.json()).login || '';
+        const scopes = u.headers.get('x-oauth-scopes');
+        const [owner, name] = c.repo.split('/');
+        if (login && owner && login.toLowerCase() !== owner.toLowerCase()) {
+          tip = `当前令牌属于账号「${login}」，但仓库属于「${owner}」（私有仓库只有归属账号能访问）`;
+        } else if (scopes !== null && !scopes.split(',').map((s) => s.trim()).includes('repo')) {
+          tip = `这是经典令牌（账号 ${login}），但创建时没勾 repo 权限，无法访问私有仓库`;
+        } else {
+          const rs = await fetch('https://api.github.com/user/repos?per_page=8&affiliation=owner', {
+            cache: 'no-store',
+            headers: { Authorization: `Bearer ${c.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+          }).then((x) => (x.ok ? x.json() : [])).catch(() => []);
+          const priv = Array.isArray(rs) ? rs.filter((x) => x.private).map((x) => x.name) : [];
+          tip = priv.length
+            ? `账号 ${login} 的令牌当前只授权了私有仓库：${priv.join('、')}，没有勾选「${name}」`
+            : `账号 ${login} 的令牌未授权任何私有仓库（请确认 Repository access 选了 Only select repositories → ${name}，且 Contents 设为 Read and write）`;
+        }
+      }
+    } catch {}
+    return new Error(tip ? `找不到仓库 ${c.repo}：${tip}` : `找不到仓库 ${c.repo}（名字不对，或生成令牌时没选这个仓库）`);
+  }
   return new Error(`GitHub 返回 ${r.status}${msg ? '：' + msg : ''}`);
 }
 
